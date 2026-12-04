@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoGen QA — Human-in-the-loop Test Generator</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#667085;--line:#e3e6ea;--acc:#2f5bd3;--ok:#1f8a4c;--warn:#b54708;--bad:#c0392b}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:14px 24px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  header h1{font-size:17px;margin:0}
+  .wrap{display:grid;grid-template-columns:230px 1fr 280px;gap:18px;padding:18px 24px;max-width:1500px;margin:auto}
+  nav ol{list-style:none;padding:0;margin:0}
+  nav li{padding:10px 12px;border-radius:8px;margin-bottom:6px;background:var(--card);border:1px solid var(--line);color:var(--mute);cursor:default}
+  nav li.active{border-color:var(--acc);color:var(--acc);font-weight:600}
+  nav li.done{color:var(--ok)} nav li.done::after{content:" ✓"}
+  nav li.locked{opacity:.55}
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;display:none}
+  section.card.show{display:block}
+  h2{margin:0 0 4px;font-size:16px} .sub{color:var(--mute);margin:0 0 16px}
+  label{display:block;font-weight:600;margin:12px 0 4px}
+  label small{font-weight:400;color:var(--mute)}
+  input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
+  textarea{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;min-height:120px}
+  textarea.out{min-height:360px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  button{padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:#fff;font:inherit;cursor:pointer}
+  button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+  button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+  button.bad{color:var(--bad);border-color:var(--bad)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .gate{margin-top:16px;padding:12px;border:1px dashed var(--warn);border-radius:8px;background:#fffaf5}
+  .gate b{color:var(--warn)}
+  .msg{margin-top:10px;font-size:13px} .msg.err{color:var(--bad)} .msg.ok{color:var(--ok)}
+  aside .card{display:block;position:sticky;top:18px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:right;padding:5px 4px;border-bottom:1px solid var(--line)} th:first-child,td:first-child{text-align:left}
+  tfoot td{font-weight:700;border-top:2px solid var(--ink)}
+  .big{font-size:26px;font-weight:700;margin:6px 0 0} .mute{color:var(--mute);font-size:12px}
+  .log{max-height:180px;overflow:auto;font-size:12px;color:var(--mute);margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+  .ex{border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:12px;background:#fbfcfd}
+  .ex.ok{border-color:var(--ok)} .ex h3{margin:0;font-size:14px;display:flex;justify-content:space-between}
+  .ex textarea{min-height:90px} .ex textarea.code{min-height:150px}
+  .btnlike{display:inline-block;margin:0;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:#fff;font-weight:400;cursor:pointer}
+  .chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0} .chk input{width:auto;margin-top:3px}
+</style>
+</head>
+<body>
+<header>
+  <h1>AutoGen QA <span class="mute">· human-approved test automation</span></h1>
+  <span class="mute" id="srv">backend: http://localhost:8000</span>
+</header>
+
+<div class="wrap">
+  <nav><ol id="steps">
+    <li data-s="0">1. Questionnaire</li>
+    <li data-s="1">2. Test plan</li>
+    <li data-s="2">3. Page objects</li>
+    <li data-s="3">4. Test scripts</li>
+    <li data-s="4">5. Run &amp; fix</li>
+    <li data-s="5">6. Summary</li>
+  </ol></nav>
+
+  <main>
+    <!-- STAGE 0 -->
+    <section class="card" data-s="0">
+      <h2>Project questionnaire</h2>
+      <p class="sub">No AI call here: your answers are validated locally and cost 0 tokens.</p>
+      <div class="row">
+        <div><label>Project name</label><input id="q_project" placeholder="billing-portal"></div>
+        <div><label>Application type</label>
+          <select id="q_type"><option>Web UI</option><option>REST API</option><option>Web UI + API</option></select></div>
+      </div>
+      <div class="row">
+        <div><label>Base URL (UI)</label><input id="q_base" placeholder="https://qa.myapp.com"></div>
+        <div><label>API base URL <small>(optional)</small></label><input id="q_api" placeholder="https://qa-api.myapp.com"></div>
+      </div>
+      <div class="row">
+        <div><label>Login / auth method</label>
+          <select id="q_auth"><option>None</option><option>Username + password form</option><option>SSO / OAuth</option><option>API token / bearer</option></select></div>
+        <div><label>Browser</label><select id="q_browser"><option>chromium</option><option>firefox</option><option>webkit</option></select></div>
+      </div>
+      <label>Test data JSON <small>(only its schema + 1 sample row is sent to the AI)</small></label>
+      <textarea id="q_data" placeholder='{"valid_login":[{"user":"a@b.com","password":"x"}]}'></textarea>
+      <label>Test cases <small>(JSON array, or paste CSV/plain text)</small></label>
+      <textarea id="q_tcs" placeholder='[{"id":"TC_001","title":"Login with valid user","steps":["open /login","enter creds","submit"],"expected":"Dashboard visible"}]'></textarea>
+      <label>Known locators / notes for the AI <small>(optional, e.g. data-testid names)</small></label>
+      <textarea id="q_notes" style="min-height:70px"></textarea>
+
+      <h2 style="margin-top:22px">5 examples of your automated test cases <span class="mute">(required)</span></h2>
+      <p class="sub">Paste 5 manual test cases together with the automation your team already wrote for each one. The AI copies their style, naming, locators and assertions. Pick short, varied examples (for instance a positive test, a negative test, a form, an API call and a table check). They are sent once in a cached block, so later calls cost about 10% of the normal input price.</p>
+      <div class="btns" style="margin-top:0">
+        <label class="btnlike">Import 5 examples (JSON)<input type="file" accept=".json" id="exImport" hidden></label>
+        <button type="button" onclick="exportExamples()">Export examples (reuse in other projects)</button>
+      </div>
+      <div id="examples"></div>
+      <div class="mute" id="exTok"></div>
+
+      <div class="gate"><b>Human gate:</b>
+        <label class="chk"><input type="checkbox" id="g0c"> The 5 examples follow our current coding standards (the AI will copy them, including any bad habits)</label>
+        <label class="chk"><input type="checkbox" id="g0a"> Test data contains no real customer data or production secrets</label>
+        <label class="chk"><input type="checkbox" id="g0b"> Test cases are the reviewed, current version</label>
+      </div>
+      <div class="btns"><button class="primary" onclick="submitQuestionnaire()">Validate &amp; continue</button></div>
+      <div class="msg" id="m0"></div>
+    </section>
+
+    <!-- AI STAGES 1-3 are generated from a template -->
+    <section class="card" data-s="1"></section>
+    <section class="card" data-s="2"></section>
+    <section class="card" data-s="3"></section>
+
+    <!-- STAGE 4 -->
+    <section class="card" data-s="4">
+      <h2>Run &amp; fix</h2>
+      <p class="sub">Run the suite yourself, then paste the failures here. The AI only gets the trimmed log and the failing files.</p>
+      <pre style="background:#f1f3f6;padding:10px;border-radius:6px;font-size:12.5px" id="runcmd"></pre>
+      <label>Failure log <small>(leave empty if everything passed)</small></label>
+      <textarea id="f_log"></textarea>
+      <label>Failing files to fix <small>(paste only these, in === FILE: path === format)</small></label>
+      <textarea id="f_files"></textarea>
+      <div class="btns"><button class="primary" id="b4" onclick="runStage(4)">Suggest fixes</button>
+        <button onclick="approve(4,true)">All tests pass: skip</button></div>
+      <label>Suggested fix <small>(editable)</small></label>
+      <textarea class="out" id="o4"></textarea>
+      <div class="gate"><b>Human gate:</b> review the diff before saving. Never accept a weakened assertion without checking with the test-case owner.
+        <div class="btns"><button class="ok" onclick="approve(4)">Approve &amp; save fix</button>
+          <button onclick="regen(4)">Regenerate with feedback</button></div></div>
+      <div class="msg" id="m4"></div>
+    </section>
+
+    <!-- STAGE 5 -->
+    <section class="card" data-s="5">
+      <h2>Summary</h2>
+      <div id="summary"></div>
+      <div class="btns"><button onclick="downloadReport()">Download run report (JSON)</button>
+        <button class="bad" onclick="if(confirm('Start a new project?'))location.reload()">New project</button></div>
+    </section>
+  </main>
+
+  <aside><div class="card" style="background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px">
+    <h2>Token usage</h2>
+    <div class="big" id="totTok">0</div><div class="mute">total tokens this session</div>
+    <div class="mute" style="margin-top:4px">Est. cost: <b id="cost">$0.000</b> <span title="Edit PRICES in the script to match current pricing">ⓘ</span></div>
+    <table style="margin-top:12px"><thead><tr><th>Stage</th><th>In</th><th>Out</th><th>Cache</th></tr></thead>
+      <tbody id="tokBody"></tbody>
+      <tfoot><tr><td>Total</td><td id="tIn">0</td><td id="tOut">0</td><td id="tCache">0</td></tr></tfoot></table>
+    <div class="log" id="log"></div>
+  </div></aside>
+</div>
+
+<script>
+const API = "";  // same origin as server.py; set to "http://localhost:8000" if opened as a file
+// USD per million tokens. Check current pricing and update; used only for the estimate.
+const PRICES = {"claude-haiku-5-5":{in:1,out:5},"claude-sonnet-5-5":{in:3,out:15}};
+
+const N_EX=5, MIN_CODE=40, MAX_EX=4000;  // number of examples, min code chars, soft size limit
+const S = {stage:0, done:new Set(), answers:{}, data:null, tcs:null, notes:"", examples:[], plan:"", pages:"", tests:"", usage:[], audit:[]};
+
+const AI_STAGES = {
+  1:{key:"plan",  title:"Test plan", sub:"Cheap model turns your test cases into a structured plan. Check mapping, priorities and open questions.",
+     gate:["Every test case is mapped (none missing or invented)","Open questions are answered or marked as manual"]},
+  2:{key:"pages", title:"Page objects / API clients", sub:"Generated only for pages/endpoints in the approved plan. The framework core is never regenerated.",
+     gate:["Locators look stable (role / test-id, not long XPath)","Every TODO(human) is resolved or noted"]},
+  3:{key:"tests", title:"Test scripts", sub:"Data-driven pytest files. Test data is read from JSON at runtime and is never hardcoded.",
+     gate:["Assertions match the expected results in the test cases","No hardcoded data, URLs or credentials"]},
+};
+
+// ---- render AI stage cards
+for (const [i,c] of Object.entries(AI_STAGES)) {
+  document.querySelector(`section[data-s="${i}"]`).innerHTML = `
+    <h2>${c.title}</h2><p class="sub">${c.sub}</p>
+    <div class="btns"><button class="primary" id="b${i}" onclick="runStage(${i})">Generate</button></div>
+    <label>Output <small>(editable: your edits are what gets approved and passed to the next stage)</small></label>
+    <textarea class="out" id="o${i}"></textarea>
+    <div class="gate"><b>Human gate:</b>
+      ${c.gate.map((g,k)=>`<label class="chk"><input type="checkbox" class="g${i}"> ${g}</label>`).join("")}
+      <label>Feedback for regenerate <small>(optional)</small></label><input id="fb${i}" placeholder="e.g. split TC_004 into two tests">
+      <div class="btns"><button class="ok" onclick="approve(${i})">Approve &amp; save</button>
+        <button onclick="regen(${i})">Regenerate with feedback</button>
+        <button class="bad" onclick="reject(${i})">Reject (back one step)</button></div></div>
+    <div class="msg" id="m${i}"></div>`;
+}
+
+// ---- 5 example pairs (manual TC -> automated code)
+const EX_HINTS=["Positive flow, e.g. valid login","Negative / validation, e.g. wrong password message",
+  "Form or multi-step flow","API test (status + response body)","Table / list / search check"];
+document.getElementById("examples").innerHTML=Array.from({length:N_EX},(_,k)=>`
+  <div class="ex" id="ex${k}"><h3>Example ${k+1} <span class="mute" style="font-weight:400">Suggested: ${EX_HINTS[k]}</span></h3>
+    <label>Manual test case <small>(id, steps, expected result)</small></label>
+    <textarea id="exm${k}" oninput="exStatus()" placeholder="TC_LOGIN_01 | Steps: 1. Open /login 2. Enter valid user 3. Click Sign in | Expected: dashboard shows the user's name"></textarea>
+    <label>Its automated code <small>(page object and/or test, as your team writes it)</small></label>
+    <textarea class="code" id="exc${k}" oninput="exStatus()" placeholder="def test_tc_login_01_valid_login(page, user): ..."></textarea>
+  </div>`).join("");
+function readExamples(){return Array.from({length:N_EX},(_,k)=>({
+  manual:document.getElementById("exm"+k).value.trim(), code:document.getElementById("exc"+k).value.trim()}));}
+function exStatus(){
+  const ex=readExamples(); let chars=0, done=0;
+  ex.forEach((e,k)=>{const ok=e.manual&&e.code.length>=MIN_CODE; done+=ok; chars+=e.manual.length+e.code.length;
+    document.getElementById("ex"+k).classList.toggle("ok",!!ok);});
+  document.getElementById("exTok").textContent=`${done}/${N_EX} examples complete · about ${Math.round(chars/4).toLocaleString()} tokens (cached after the first AI call)`;
+}
+document.getElementById("exImport").onchange=async e=>{
+  try{const arr=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(arr)) throw new Error("expected a JSON array of {manual, code}");
+    arr.slice(0,N_EX).forEach((x,k)=>{document.getElementById("exm"+k).value=x.manual||"";document.getElementById("exc"+k).value=x.code||"";});
+    exStatus(); msg(0,`Imported ${Math.min(arr.length,N_EX)} example(s).`,"ok");
+  }catch(err){msg(0,"Import failed: "+err.message,"err");}
+  e.target.value="";
+};
+function exportExamples(){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(readExamples(),null,2)],{type:"application/json"}));
+  a.download="automation_examples.json"; a.click();
+}
+exStatus();
+
+function go(s){
+  S.stage=s;
+  document.querySelectorAll("section.card").forEach(e=>e.classList.toggle("show",+e.dataset.s===s));
+  document.querySelectorAll("#steps li").forEach(e=>{const n=+e.dataset.s;
+    e.className=(n===s?"active ":"")+(S.done.has(n)?"done ":"")+(n>s&&!S.done.has(n)?"locked":"");});
+  if(s===4) document.getElementById("runcmd").textContent=
+    `cd generated/${S.answers.project}\npip install -r requirements.txt && playwright install\npytest`;
+  if(s===5) renderSummary();
+}
+function msg(i,t,cls){const m=document.getElementById("m"+i);m.textContent=t;m.className="msg "+(cls||"");}
+function log(t){S.audit.push({t:new Date().toISOString(),event:t});
+  document.getElementById("log").innerHTML=S.audit.slice().reverse().map(a=>`<div>${a.t.slice(11,19)} · ${a.event}</div>`).join("");}
+
+// ---- stage 0: local validation only
+function submitQuestionnaire(){
+  const v=id=>document.getElementById(id).value.trim();
+  const project=v("q_project"), base=v("q_base");
+  if(!project) return msg(0,"Project name is required.","err");
+  if(!/^https?:\/\//.test(base) && !/^https?:\/\//.test(v("q_api"))) return msg(0,"Give at least one URL starting with http(s)://","err");
+  let data; try{data=JSON.parse(v("q_data"));}catch(e){return msg(0,"Test data is not valid JSON: "+e.message,"err");}
+  let tcs=v("q_tcs"); if(!tcs) return msg(0,"Test cases are required.","err");
+  try{tcs=JSON.parse(tcs);}catch(e){/* plain text / CSV is allowed */}
+  const ex=readExamples();
+  const missing=ex.map((e,k)=>(!e.manual||e.code.length<MIN_CODE)?k+1:0).filter(Boolean);
+  if(missing.length) return msg(0,`Complete example(s) ${missing.join(", ")}: each needs a manual test case and at least ${MIN_CODE} characters of automation code.`,"err");
+  const big=ex.map((e,k)=>(e.manual.length+e.code.length>MAX_EX)?k+1:0).filter(Boolean);
+  if(big.length && !confirm(`Example(s) ${big.join(", ")} are long (over ${MAX_EX} characters). Long examples cost more tokens on every AI call. Continue anyway?`)) return;
+  if(!["g0a","g0b","g0c"].every(id=>document.getElementById(id).checked))
+    return msg(0,"Please confirm all checks in the human gate.","err");
+  S.answers={project,type:v("q_type"),base_url:base,api_url:v("q_api"),auth:v("q_auth"),browser:v("q_browser")};
+  S.data=data; S.tcs=tcs; S.notes=v("q_notes"); S.examples=ex;
+  S.done.add(0); log("Questionnaire approved"); go(1);
+}
+
+// ---- AI call
+async function runStage(i, feedback=""){
+  const btn=document.getElementById("b"+i); btn.disabled=true; msg(i,"Generating…");
+  const body={stage:i===4?"fix":AI_STAGES[i].key, answers:S.answers, data_json:S.data, test_cases:S.tcs,
+    plan:S.plan, pages:S.pages, notes:S.notes, feedback, examples:S.examples,
+    log:i===4?document.getElementById("f_log").value:"", files:i===4?document.getElementById("f_files").value:""};
+  try{
+    const r=await fetch(API+"/api/stage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!r.ok) throw new Error(await r.text());
+    const j=await r.json();
+    document.getElementById("o"+i).value=j.output;
+    addUsage(i,j.model,j.usage);
+    msg(i, j.stop_reason==="max_tokens" ? "Output was cut off (max_tokens). Split the input into smaller batches or raise the limit in server.py."
+         : "Done. Review the output, then approve or regenerate.", j.stop_reason==="max_tokens"?"err":"ok");
+    log(`Stage ${i+1} generated (${j.model})`);
+  }catch(e){msg(i,"Error: "+e.message,"err");}
+  btn.disabled=false;
+}
+function regen(i){const fb=(document.getElementById("fb"+i)||{}).value||prompt("What should change?")||"";
+  log(`Stage ${i+1} regenerate requested`); runStage(i,fb);}
+function reject(i){S.done.delete(i-1); log(`Stage ${i+1} rejected`); go(i-1);}
+
+async function approve(i, skip=false){
+  if(!skip){
+    const out=document.getElementById("o"+i).value.trim();
+    if(!out) return msg(i,"Nothing to approve yet.","err");
+    const boxes=[...document.querySelectorAll(".g"+i)];
+    if(boxes.some(b=>!b.checked)) return msg(i,"Tick every human-gate check first.","err");
+    if(i===1){try{JSON.parse(out);}catch(e){return msg(i,"Plan must be valid JSON (fix it in the box): "+e.message,"err");}}
+    if(i>=2 && /TODO\(human\)/.test(out) && !confirm("Output still contains TODO(human) items. Approve anyway?")) return;
+    if(i===1) S.plan=out; if(i===2) S.pages=out; if(i===3) S.tests=out;
+    try{
+      const r=await fetch(API+"/api/save",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({project:S.answers.project, content:i===1?"":out, plan_json:i===1?out:"",
+          data_json:i===1?S.data:null, answers:i===1?S.answers:{}, examples:i===1?S.examples:[]})});
+      if(!r.ok) throw new Error(await r.text());
+      const j=await r.json(); log(`Stage ${i+1} approved → saved ${j.written.length} file(s)`);
+    }catch(e){return msg(i,"Save failed: "+e.message,"err");}
+  } else log("Run passed, fix stage skipped");
+  S.done.add(i); go(i+1);
+}
+
+// ---- token accounting
+function addUsage(i,model,u){
+  S.usage.push({stage:i+1,model,...u});
+  const agg={}; S.usage.forEach(x=>{const a=agg[x.stage]??={in:0,out:0,cache:0};a.in+=x.input;a.out+=x.output;a.cache+=x.cache_read+x.cache_write;});
+  document.getElementById("tokBody").innerHTML=Object.entries(agg).map(([s,a])=>`<tr><td>Stage ${s}</td><td>${a.in}</td><td>${a.out}</td><td>${a.cache}</td></tr>`).join("");
+  const T=S.usage.reduce((t,x)=>({in:t.in+x.input,out:t.out+x.output,c:t.c+x.cache_read+x.cache_write}),{in:0,out:0,c:0});
+  tIn.textContent=T.in; tOut.textContent=T.out; tCache.textContent=T.c;
+  totTok.textContent=(T.in+T.out+T.c).toLocaleString();
+  cost.textContent="$"+estCost().toFixed(4);
+}
+function estCost(){return S.usage.reduce((c,x)=>{const p=PRICES[x.model]||{in:3,out:15};
+  return c+(x.input*p.in + x.output*p.out + x.cache_write*p.in*1.25 + x.cache_read*p.in*0.1)/1e6;},0);}
+
+function renderSummary(){
+  const calls=S.usage.length, tot=S.usage.reduce((t,x)=>t+x.input+x.output+x.cache_read+x.cache_write,0);
+  let n=0; try{JSON.parse(S.plan).features.forEach(f=>n+=f.test_cases.length);}catch(e){}
+  document.getElementById("summary").innerHTML=`
+    <p><b>${S.answers.project}</b>: ${n} test case(s) planned · ${calls} AI call(s) · <b>${tot.toLocaleString()} tokens</b> · est. $${estCost().toFixed(4)}</p>
+    <p class="mute">Saved to generated/${S.answers.project}/. Commit it to your repo and open a pull request so a second reviewer approves it.</p>`;
+}
+function downloadReport(){
+  const blob=new Blob([JSON.stringify({answers:S.answers,usage:S.usage,cost_usd:estCost(),audit:S.audit},null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`${S.answers.project}_run_report.json`; a.click();
+}
+go(0);
+</script>
+</body>
+</html>
